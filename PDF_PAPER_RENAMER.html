@@ -1,0 +1,1375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Scholarly PDF Renamer — DOI & Metadata Toolkit</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+  <style>
+    :root {
+      --parchment:     #f5f0e8;
+      --parchment-alt: #ede6d6;
+      --cream:         #faf7f0;
+      --ink:           #1c1a16;
+      --ink-mid:       #3a3528;
+      --ink-light:     #6b6352;
+      --navy:          #1a2d4f;
+      --navy-mid:      #2a4070;
+      --burgundy:      #7a1f2e;
+      --burgundy-mid:  #9b2c3e;
+      --gold:          #b8963e;
+      --gold-light:    #d4af6b;
+      --sepia:         #8b7355;
+      --rule:          #c9b99a;
+      --rule-light:    #e0d5c1;
+      --ok-bg:         #edf7ee;   --ok-fg:    #1a5c25;
+      --warn-bg:       #fdf5e6;   --warn-fg:  #7a4b0a;
+      --bad-bg:        #fdf0ef;   --bad-fg:   #7a1f2e;
+      --font-head:     'EB Garamond', 'Times New Roman', serif;
+      --font-body:     'Libre Baskerville', 'Georgia', serif;
+      --font-mono:     'DM Mono', 'Courier New', monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font-body);
+      background: var(--parchment);
+      color: var(--ink);
+      min-height: 100vh;
+      /* Subtle paper-grain noise via SVG data URI */
+      background-image:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeBlend in='SourceGraphic' mode='multiply'/%3E%3C/filter%3E%3Crect width='400' height='400' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E"),
+        linear-gradient(160deg, #f7f2e8 0%, #ede7d5 55%, #e9e0cc 100%);
+    }
+
+    /* ── HEADER ─────────────────────────────────────────── */
+    header {
+      background: var(--navy);
+      color: var(--parchment);
+      padding: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Decorative diagonal ruled lines */
+    header::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background-image: repeating-linear-gradient(
+        -55deg,
+        transparent,
+        transparent 28px,
+        rgba(255,255,255,0.03) 28px,
+        rgba(255,255,255,0.03) 29px
+      );
+      pointer-events: none;
+    }
+
+    /* Top gold rule */
+    header::after {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 4px;
+      background: linear-gradient(90deg, var(--burgundy), var(--gold), var(--burgundy));
+    }
+
+    .header-inner {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 40px 40px 36px;
+      display: flex;
+      align-items: flex-start;
+      gap: 36px;
+    }
+
+    .header-emblem {
+      flex-shrink: 0;
+      width: 72px;
+      height: 72px;
+      border: 2px solid var(--gold);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 30px;
+      margin-top: 4px;
+      box-shadow: 0 0 0 6px rgba(184,150,62,0.12);
+    }
+
+    .header-text h1 {
+      font-family: var(--font-head);
+      font-size: 2.5rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      line-height: 1.1;
+      color: #f0e8d5;
+    }
+
+    .header-text .subtitle {
+      margin-top: 8px;
+      font-family: var(--font-head);
+      font-size: 1rem;
+      font-style: italic;
+      color: var(--gold-light);
+      letter-spacing: 0.01em;
+    }
+
+    .header-text .desc {
+      margin-top: 10px;
+      font-size: 0.82rem;
+      color: rgba(240,232,213,0.7);
+      line-height: 1.6;
+      max-width: 700px;
+      font-family: var(--font-body);
+      font-weight: 400;
+    }
+
+    .header-badges {
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border: 1px solid rgba(184,150,62,0.4);
+      border-radius: 3px;
+      font-size: 0.7rem;
+      font-family: var(--font-mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold-light);
+    }
+
+    /* ── MAIN LAYOUT ─────────────────────────────────────── */
+    main {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 32px 28px 60px;
+    }
+
+    .layout-grid {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    /* ── PANELS ──────────────────────────────────────────── */
+    .panel {
+      background: var(--cream);
+      border: 1px solid var(--rule);
+      border-radius: 4px;
+      box-shadow:
+        0 1px 0 #fff inset,
+        0 8px 32px rgba(28,26,22,0.08),
+        0 2px 6px rgba(28,26,22,0.06);
+      overflow: hidden;
+    }
+
+    .panel-head {
+      background: var(--navy);
+      padding: 14px 22px 13px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 3px solid var(--gold);
+    }
+
+    .panel-head .step-num {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--gold);
+      color: var(--navy);
+      font-family: var(--font-head);
+      font-size: 0.85rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .panel-head h2 {
+      font-family: var(--font-head);
+      font-size: 1.05rem;
+      font-weight: 600;
+      color: #f0e8d5;
+      letter-spacing: 0.01em;
+    }
+
+    .panel-body {
+      padding: 22px;
+    }
+
+    /* Decorative horizontal rule inside panels */
+    .divider {
+      border: none;
+      border-top: 1px solid var(--rule-light);
+      margin: 18px 0;
+      position: relative;
+    }
+
+    .divider::after {
+      content: '§';
+      position: absolute;
+      left: 50%;
+      top: -9px;
+      transform: translateX(-50%);
+      background: var(--cream);
+      padding: 0 6px;
+      font-size: 0.75rem;
+      color: var(--rule);
+      font-family: var(--font-head);
+    }
+
+    /* ── FORM ELEMENTS ───────────────────────────────────── */
+    .field-label {
+      display: block;
+      font-family: var(--font-head);
+      font-size: 0.82rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--ink-mid);
+      margin: 0 0 6px;
+    }
+
+    .field-group {
+      margin-bottom: 16px;
+    }
+
+    input[type=file] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 2px dashed var(--rule);
+      border-radius: 3px;
+      background: var(--parchment);
+      font-family: var(--font-body);
+      font-size: 0.8rem;
+      color: var(--ink-mid);
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    input[type=file]:hover {
+      border-color: var(--gold);
+      background: #f7f2e5;
+    }
+
+    input[type=text],
+    input[type=number],
+    select,
+    textarea {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1px solid var(--rule);
+      border-radius: 3px;
+      background: var(--parchment);
+      font-family: var(--font-body);
+      font-size: 0.85rem;
+      color: var(--ink);
+      transition: border-color 0.2s, box-shadow 0.2s;
+      appearance: none;
+    }
+
+    input[type=text]:focus,
+    input[type=number]:focus,
+    select:focus,
+    textarea:focus {
+      outline: none;
+      border-color: var(--navy-mid);
+      box-shadow: 0 0 0 3px rgba(26,45,79,0.1);
+    }
+
+    select {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%236b6352' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 12px center;
+      padding-right: 34px;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      color: var(--ink-mid);
+      font-family: var(--font-body);
+    }
+
+    .checkbox-row input[type=checkbox] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--navy);
+      cursor: pointer;
+    }
+
+    /* ── BUTTONS ─────────────────────────────────────────── */
+    .btn-row {
+      display: flex;
+      gap: 9px;
+      flex-wrap: wrap;
+      margin: 14px 0 0;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 9px 18px;
+      border: none;
+      border-radius: 3px;
+      font-family: var(--font-head);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      letter-spacing: 0.02em;
+      transition: all 0.18s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: rgba(255,255,255,0);
+      transition: background 0.15s;
+    }
+
+    .btn:hover::after { background: rgba(255,255,255,0.08); }
+
+    .btn-primary {
+      background: var(--navy);
+      color: #f0e8d5;
+      box-shadow: 0 2px 8px rgba(26,45,79,0.3);
+    }
+
+    .btn-primary:hover { background: var(--navy-mid); }
+
+    .btn-burgundy {
+      background: var(--burgundy);
+      color: #f5ede8;
+      box-shadow: 0 2px 8px rgba(122,31,46,0.3);
+    }
+
+    .btn-burgundy:hover { background: var(--burgundy-mid); }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--ink-mid);
+      border: 1px solid var(--rule);
+    }
+
+    .btn-ghost:hover {
+      border-color: var(--sepia);
+      background: var(--parchment-alt);
+    }
+
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+
+    /* ── CALLOUT BOXES ───────────────────────────────────── */
+    .callout {
+      padding: 11px 14px;
+      border-radius: 3px;
+      font-size: 0.8rem;
+      line-height: 1.55;
+      font-family: var(--font-body);
+      color: var(--ink-mid);
+      border-left: 3px solid;
+      background: var(--parchment-alt);
+    }
+
+    .callout-gold  { border-color: var(--gold); background: #fdf7eb; }
+    .callout-navy  { border-color: var(--navy); background: #edf1f7; }
+    .callout strong { font-weight: 700; color: var(--ink); }
+
+    /* ── PROGRESS ────────────────────────────────────────── */
+    .progress-outer {
+      width: 100%;
+      height: 6px;
+      background: var(--parchment-alt);
+      border: 1px solid var(--rule-light);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 14px;
+    }
+
+    .progress-inner {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--navy), var(--gold));
+      transition: width 0.25s ease;
+      border-radius: 999px;
+    }
+
+    .status-line {
+      margin-top: 9px;
+      font-size: 0.78rem;
+      font-family: var(--font-mono);
+      color: var(--ink-light);
+      letter-spacing: 0.02em;
+      min-height: 1.3em;
+    }
+
+    .status-line.active { color: var(--navy-mid); }
+
+    /* ── SECTION HEADING (inside review panel) ───────────── */
+    .section-title {
+      font-family: var(--font-head);
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--ink-light);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-title::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--rule-light);
+    }
+
+    /* ── TABLE ───────────────────────────────────────────── */
+    .table-scroll {
+      overflow: auto;
+      max-height: 68vh;
+      border: 1px solid var(--rule);
+      border-radius: 3px;
+      box-shadow: inset 0 2px 6px rgba(28,26,22,0.04);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 1500px;
+      font-size: 0.77rem;
+      font-family: var(--font-body);
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--navy);
+      color: var(--gold-light);
+      font-family: var(--font-head);
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      padding: 10px 10px;
+      white-space: nowrap;
+      border-bottom: 2px solid var(--gold);
+      text-align: left;
+    }
+
+    tbody tr {
+      transition: background 0.12s;
+    }
+
+    tbody tr:nth-child(even) { background: rgba(237,230,214,0.35); }
+    tbody tr:hover { background: rgba(26,45,79,0.04); }
+
+    td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--rule-light);
+      vertical-align: top;
+      color: var(--ink-mid);
+    }
+
+    td input {
+      width: 100%;
+      border: 1px solid transparent;
+      border-radius: 2px;
+      padding: 4px 6px;
+      font-size: 0.76rem;
+      font-family: var(--font-body);
+      color: var(--ink);
+      background: transparent;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    td input:hover {
+      border-color: var(--rule);
+      background: var(--parchment);
+    }
+
+    td input:focus {
+      outline: none;
+      border-color: var(--navy-mid);
+      background: #fff;
+      box-shadow: 0 0 0 2px rgba(26,45,79,0.1);
+    }
+
+    .doi-cell {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--ink-mid);
+      word-break: break-all;
+      max-width: 240px;
+    }
+
+    /* ── STATUS PILLS ────────────────────────────────────── */
+    .pill {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 2px;
+      font-size: 0.68rem;
+      font-family: var(--font-mono);
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    .pill.ok   { background: var(--ok-bg);   color: var(--ok-fg);   border: 1px solid #b3dbb8; }
+    .pill.warn { background: var(--warn-bg);  color: var(--warn-fg); border: 1px solid #dcc99a; }
+    .pill.bad  { background: var(--bad-bg);   color: var(--bad-fg);  border: 1px solid #dbbab7; }
+
+    /* ── REFERENCES PREVIEW ──────────────────────────────── */
+    textarea#referencesPreview {
+      min-height: 160px;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--ink-mid);
+      line-height: 1.65;
+      resize: vertical;
+      background: var(--parchment);
+    }
+
+    /* ── EMPTY STATE ─────────────────────────────────────── */
+    .empty-row td {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--ink-light);
+      font-family: var(--font-head);
+      font-style: italic;
+      font-size: 0.9rem;
+    }
+
+    /* ── FOOTER / ORNAMENT ───────────────────────────────── */
+    .page-footer {
+      text-align: center;
+      padding: 20px 0 8px;
+      color: var(--rule);
+      font-size: 1.2rem;
+      letter-spacing: 0.3em;
+      font-family: var(--font-head);
+      user-select: none;
+    }
+
+    /* ── RESPONSIVE ──────────────────────────────────────── */
+    @media (max-width: 1000px) {
+      .layout-grid { grid-template-columns: 1fr; }
+      .header-inner { flex-direction: column; gap: 18px; }
+      .header-text h1 { font-size: 2rem; }
+    }
+
+    @media (max-width: 640px) {
+      main { padding: 20px 14px 40px; }
+      .panel-body { padding: 16px; }
+    }
+
+    /* ── ANIMATIONS ──────────────────────────────────────── */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .panel { animation: fadeUp 0.4s ease both; }
+    .panel:nth-child(2) { animation-delay: 0.08s; }
+  </style>
+</head>
+
+<body>
+
+<!-- ══════════════════════════ HEADER ══════════════════════════ -->
+<header>
+  <div class="header-inner">
+    <div class="header-emblem">📄</div>
+    <div class="header-text">
+      <h1>Scholarly PDF Renamer</h1>
+      <div class="subtitle">DOI &amp; Crossref Metadata Toolkit — Single Folder Edition</div>
+      <p class="desc">
+        Upload your research PDFs. The tool extracts embedded DOIs, retrieves authoritative metadata
+        from Crossref, infers fallback metadata from document text, renames each file by
+        convention, and generates formatted reference lists in your chosen citation style.
+      </p>
+      <div class="header-badges">
+        <span class="badge">✦ Crossref API</span>
+        <span class="badge">✦ DOI Extraction</span>
+        <span class="badge">✦ APA · MLA · Chicago · IEEE</span>
+        <span class="badge">✦ BibTeX · RIS</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ══════════════════════════ MAIN ════════════════════════════ -->
+<main>
+  <div class="layout-grid">
+
+    <!-- ── LEFT PANEL: Upload & Settings ── -->
+    <section class="panel">
+      <div class="panel-head">
+        <div class="step-num">I</div>
+        <h2>Upload &amp; Configure</h2>
+      </div>
+      <div class="panel-body">
+
+        <div class="field-group">
+          <label class="field-label" for="pdfInput">Select PDF Files</label>
+          <input id="pdfInput" type="file" accept="application/pdf" multiple />
+        </div>
+
+        <div class="callout callout-gold" style="margin-bottom:16px;">
+          <strong>Single-folder mode.</strong> All renamed PDFs are saved into one destination folder.
+          DOI/Crossref metadata is used where available for high-accuracy renaming.
+        </div>
+
+        <hr class="divider">
+
+        <div class="field-group">
+          <label class="field-label" for="zipName">Output ZIP Filename</label>
+          <input id="zipName" type="text" value="organized_papers.zip" />
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="maxPages">Pages to Read per PDF</label>
+          <input id="maxPages" type="number" min="1" max="30" value="6" />
+        </div>
+
+        <div class="field-group">
+          <label class="checkbox-row">
+            <input id="useCrossref" type="checkbox" checked />
+            Enable online DOI / Crossref metadata lookup
+          </label>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="emailBox">Crossref Polite-Pool Email <em style="font-weight:400;font-style:italic;text-transform:none;">(optional)</em></label>
+          <input id="emailBox" type="text" placeholder="your.email@institution.edu" />
+        </div>
+
+        <div class="btn-row">
+          <button id="analyzeBtn" class="btn btn-primary">
+            ⚙ Analyze PDFs
+          </button>
+        </div>
+
+        <div class="progress-outer">
+          <div id="progressBar" class="progress-inner"></div>
+        </div>
+        <div id="status" class="status-line">Ready to analyze.</div>
+
+        <hr class="divider">
+
+        <div class="callout callout-navy">
+          <strong>Chrome / Edge tip:</strong> Use "Save Files to Folder" to write renamed PDFs
+          directly to a local directory via the File System Access API.
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ── RIGHT PANEL: Review & Save ── -->
+    <section class="panel">
+      <div class="panel-head">
+        <div class="step-num">II</div>
+        <h2>Review Metadata &amp; Export</h2>
+      </div>
+      <div class="panel-body">
+
+        <p style="font-size:0.82rem;color:var(--ink-light);margin-bottom:14px;font-family:var(--font-body);line-height:1.6;">
+          Inspect detected fields and filenames below. Any cell is editable — corrections
+          will propagate to the generated filename and reference list automatically.
+        </p>
+
+        <div class="section-title">Save Options</div>
+
+        <div class="btn-row" style="margin-top:0;">
+          <button id="saveFolderBtn" class="btn btn-primary" disabled>💾 Save to Folder</button>
+          <button id="downloadBtn" class="btn btn-burgundy" disabled>⬇ Download ZIP</button>
+          <button id="downloadCsvBtn" class="btn btn-ghost" disabled>⬇ Metadata CSV</button>
+        </div>
+
+        <hr class="divider">
+
+        <div class="section-title">Reference Generation</div>
+
+        <div class="callout callout-gold" style="margin:0 0 14px;">
+          <strong>Reference list:</strong> Select a citation style to generate formatted references
+          from all analyzed papers. Best results with Crossref-verified metadata.
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="referenceStyle">Citation Style</label>
+          <select id="referenceStyle">
+            <option value="apa">APA 7th Edition</option>
+            <option value="mla">MLA 9th Edition</option>
+            <option value="chicago">Chicago Author-Date</option>
+            <option value="harvard">Harvard</option>
+            <option value="vancouver">Vancouver</option>
+            <option value="ieee">IEEE</option>
+            <option value="bibtex">BibTeX</option>
+            <option value="ris">RIS</option>
+          </select>
+        </div>
+
+        <div class="btn-row" style="margin-top:0;">
+          <button id="downloadRefsBtn" class="btn btn-primary" disabled>⬇ Download References</button>
+          <button id="copyRefsBtn" class="btn btn-ghost" disabled>⎘ Copy to Clipboard</button>
+        </div>
+
+        <div class="field-group" style="margin-top:16px;">
+          <label class="field-label" for="referencesPreview">References Preview</label>
+          <textarea id="referencesPreview" readonly></textarea>
+        </div>
+
+        <hr class="divider">
+
+        <div class="section-title">Analyzed Papers</div>
+
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Original File</th>
+                <th>DOI</th>
+                <th>Source</th>
+                <th>Year</th>
+                <th>First Author</th>
+                <th>Journal</th>
+                <th>Short Title</th>
+                <th>Keywords</th>
+                <th>Keyword Source</th>
+                <th>New Filename</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="resultsBody">
+              <tr class="empty-row">
+                <td colspan="11">No PDFs analyzed yet — upload files and click Analyze.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+      </div>
+    </section>
+
+  </div>
+
+  <div class="page-footer">✦ &nbsp; ✦ &nbsp; ✦</div>
+</main>
+
+
+<!-- ══════════════════════════ SCRIPT ══════════════════════════ -->
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+let analyzedRows = [];
+let originalFiles = [];
+
+const pdfInput        = document.getElementById("pdfInput");
+const analyzeBtn      = document.getElementById("analyzeBtn");
+const saveFolderBtn   = document.getElementById("saveFolderBtn");
+const downloadBtn     = document.getElementById("downloadBtn");
+const downloadCsvBtn  = document.getElementById("downloadCsvBtn");
+const downloadRefsBtn = document.getElementById("downloadRefsBtn");
+const copyRefsBtn     = document.getElementById("copyRefsBtn");
+const referenceStyle  = document.getElementById("referenceStyle");
+const referencesPreview = document.getElementById("referencesPreview");
+const resultsBody     = document.getElementById("resultsBody");
+const statusBox       = document.getElementById("status");
+const progressBar     = document.getElementById("progressBar");
+
+const STOPWORDS = new Set([
+  "about","above","across","after","again","against","also","among","analysis","and","another","are","article",
+  "because","been","before","being","between","both","but","can","case","could","data","different","during",
+  "each","effect","effects","from","further","has","have","having","here","however","into","its","may","more",
+  "most","not","one","other","our","paper","present","research","result","results","show","showed","significant",
+  "study","such","than","that","the","their","them","then","there","these","this","through","using","was","were",
+  "when","where","which","while","with","within","without","based","method","methods","objective","conclusion",
+  "background","abstract","keywords","keyword","introduction","discussion","figure","table","copyright","license",
+  "published","journal","author","authors","volume","issue","pages","crossref","elsevier","springer","wiley",
+  "frontiers","nature","mdpi","open","access","creative","commons"
+]);
+
+function setStatus(msg){
+  statusBox.textContent = msg;
+  statusBox.classList.toggle("active", msg !== "Ready to analyze.");
+}
+function setProgress(percent){ progressBar.style.width = `${percent}%`; }
+
+function cleanSpaces(text){
+  return (text||"").replace(/\u0000/g," ").replace(/[ \t]+/g," ").replace(/\n{3,}/g,"\n\n").trim();
+}
+function removeHtmlTags(text){
+  return cleanSpaces(String(text||"").replace(/<[^>]*>/g," "));
+}
+function normalizeFilenamePart(value, maxLen=80){
+  value = String(value||"")
+    .normalize("NFKD").replace(/[^\w\s.-]/g,"").replace(/\s+/g,"_")
+    .replace(/_+/g,"_").replace(/^[_\-.]+|[_\-.]+$/g,"");
+  value = value.substring(0,maxLen).replace(/^[_\-.]+|[_\-.]+$/g,"");
+  return value||"Unknown";
+}
+function cleanKeyword(x){
+  return String(x||"")
+    .replace(/<[^>]*>/g," ").replace(/\([^)]{0,80}\)/g," ")
+    .replace(/[^A-Za-z0-9+\-/ ]/g," ").replace(/\s+/g," ")
+    .trim().toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
+}
+function isUsefulKeyword(k){
+  if(!k) return false;
+  const lower = k.toLowerCase(), words = lower.split(/\s+/).filter(Boolean);
+  if(k.length < 4 || k.length > 60) return false;
+  if(words.length > 5) return false;
+  if(words.every(w=>STOPWORDS.has(w))) return false;
+  if(/^(abstract|keywords|introduction|article|research article|review)$/i.test(k)) return false;
+  return true;
+}
+function shortTitle(title, maxWords=8){
+  const words = cleanSpaces(title).split(/\s+/).filter(Boolean);
+  return words.length ? words.slice(0,maxWords).join(" ") : "Unknown Title";
+}
+
+async function extractTextFromPDF(file, maxPages){
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({data: arrayBuffer}).promise;
+  let textParts = [];
+  const pageCount = Math.min(maxPages, pdf.numPages);
+  for(let i=1;i<=pageCount;i++){
+    const page = await pdf.getPage(i);
+    const content = await page.getTextContent();
+    textParts.push(content.items.map(item=>item.str).join(" "));
+  }
+  return cleanSpaces(textParts.join("\n"));
+}
+
+function extractDOI(text){
+  const compact = text.replace(/\s*\/\s*/g,"/").replace(/\s*\.\s*/g,".").replace(/\s+/g," ");
+  const matches = compact.match(/\b10\.\d{4,9}\/[-._;()/:A-Z0-9]+/ig)||[];
+  for(let raw of matches){
+    let doi = raw.replace(/^doi:\s*/i,"")
+      .replace(/^https?:\/\/(dx\.)?doi\.org\//i,"")
+      .replace(/[)\].,;:]+$/g,"").replace(/[<>]/g,"").trim();
+    doi = doi.split(/(?:\s|%20)/)[0];
+    if(doi.length>=8 && doi.includes("/")) return doi;
+  }
+  return "";
+}
+
+async function fetchCrossrefMetadata(doi){
+  if(!doi) return null;
+  const email = cleanSpaces(document.getElementById("emailBox").value);
+  let url = `https://api.crossref.org/works/${encodeURIComponent(doi)}`;
+  if(email) url += `?mailto=${encodeURIComponent(email)}`;
+  const response = await fetch(url,{method:"GET",headers:{"Accept":"application/json"}});
+  if(!response.ok) throw new Error(`Crossref lookup failed: HTTP ${response.status}`);
+  const data = await response.json();
+  const m = data.message||{};
+  const title = removeHtmlTags((m.title&&m.title[0])||"Unknown Title");
+  const journal = removeHtmlTags((m["container-title"]&&m["container-title"][0])||"UnknownJournal");
+  let year = "UnknownYear";
+  const dateSources=[m.published,m["published-print"],m["published-online"],m.issued,m.created];
+  for(const ds of dateSources){
+    if(ds&&ds["date-parts"]&&ds["date-parts"][0]&&ds["date-parts"][0][0]){year=String(ds["date-parts"][0][0]);break;}
+  }
+  let firstAuthor="UnknownAuthor"; const authors=[];
+  if(Array.isArray(m.author)&&m.author.length){
+    for(const a of m.author) authors.push({given:a.given||"",family:a.family||a.name||"",name:a.name||""});
+    const a=m.author[0]; firstAuthor=a.family||a.name||"UnknownAuthor";
+  }
+  return {
+    title,year,firstAuthor,journal,doi:m.DOI||doi,publisher:m.publisher||"",authors,
+    volume:m.volume||"",issue:m.issue||"",page:m.page||"",
+    url:m.URL||(doi?`https://doi.org/${doi}`:""),
+    subjects:Array.isArray(m.subject)?m.subject:[],
+    abstract:removeHtmlTags(m.abstract||""),source:"Crossref DOI"
+  };
+}
+
+function guessYear(text){
+  const nowYear=new Date().getFullYear()+1;
+  const matches=text.match(/\b(19\d{2}|20\d{2})\b/g)||[];
+  const years=matches.map(Number).filter(y=>y>=1900&&y<=nowYear);
+  if(!years.length) return "UnknownYear";
+  const counts={};
+  years.forEach(y=>counts[y]=(counts[y]||0)+1);
+  return String(Object.entries(counts).sort((a,b)=>(b[1]-a[1])||(Number(b[0])-Number(a[0])))[0][0]);
+}
+
+function guessTitle(text){
+  const lines=text.split(/(?<=[.!?])\s+|\n+/).map(cleanSpaces).filter(x=>x.length>=8&&x.length<=220).slice(0,45);
+  const bad=/^(abstract|keywords|introduction|article|research article|review|contents|doi|www\.|received|accepted|published|citation)$/i;
+  for(const line of lines){
+    if(bad.test(line)) continue;
+    if((line.match(/\d/g)||[]).length>10) continue;
+    if(line.split(/\s+/).length>=4) return line;
+  }
+  return "Unknown Title";
+}
+
+function guessFirstAuthor(text,title){
+  const cleaned=cleanSpaces(text);
+  const titleIndex=cleaned.toLowerCase().indexOf((title||"").toLowerCase().slice(0,60));
+  let area=titleIndex>=0?cleaned.slice(titleIndex+title.length,titleIndex+title.length+900):cleaned.slice(0,1200);
+  area=area.replace(/\d+|\*|†|‡/g," ").replace(/\b(Department|University|Institute|College|School|Faculty)\b.*$/i," ");
+  const parts=area.split(/,|;|\band\b|\|/i).map(cleanSpaces).filter(Boolean);
+  for(const p of parts){
+    const words=p.split(/\s+/);
+    if(words.length>=2&&words.length<=5&&!/abstract|keywords|journal|university|department|institute|received|accepted/i.test(p)) return p;
+  }
+  return "UnknownAuthor";
+}
+
+function titleCaseJournal(s){
+  return cleanSpaces(s).toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()).replace(/\bPlos\b/g,"PLOS").replace(/\bBmc\b/g,"BMC");
+}
+
+function guessJournal(text){
+  const combined=text.slice(0,7000);
+  const patterns=[
+    /\bFrontiers in [A-Za-z &-]+/i,/\bJournal of [A-Za-z &-]+/i,/\bInternational Journal of [A-Za-z &-]+/i,
+    /\bPlant Physiology\b/i,/\bThe Plant Journal\b/i,/\bRice\b/i,/\bAgronomy\b/i,/\bPlants\b/i,
+    /\bScientific Reports\b/i,/\bNature Communications\b/i,/\bBMC [A-Za-z &-]+/i,/\bPLOS ONE\b/i,
+    /\bConstruction and Building Materials\b/i,/\bCement and Concrete [A-Za-z &-]+/i
+  ];
+  for(const pat of patterns){ const m=combined.match(pat); if(m) return titleCaseJournal(m[0]); }
+  return "UnknownJournal";
+}
+
+function extractAuthorKeywords(text){
+  const normalized=text.replace(/\s+/g," ");
+  const patterns=[
+    /(?:^|\s)keywords?\s*[:\-–]\s*(.{20,500}?)(?=\s(?:introduction|abstract|1\.|background|citation|received|published)\b|$)/i,
+    /(?:^|\s)index terms?\s*[:\-–]\s*(.{20,500}?)(?=\s(?:introduction|abstract|1\.|background|citation|received|published)\b|$)/i
+  ];
+  for(const pat of patterns){
+    const m=normalized.match(pat);
+    if(m&&m[1]) return m[1].split(/;|,|\||•/).map(cleanKeyword).filter(isUsefulKeyword).slice(0,10);
+  }
+  return [];
+}
+
+function extractFrequentKeywordPhrases(text,title=""){
+  const source=`${title}. ${text.slice(0,12000)}`.toLowerCase();
+  const cleaned=source.replace(/https?:\/\/\S+/g," ").replace(/\b10\.\d{4,9}\/\S+/g," ")
+    .replace(/[^a-z0-9+\-/ ]/g," ").replace(/\s+/g," ").trim();
+  const tokens=cleaned.split(/\s+/).filter(w=>w.length>=4&&!STOPWORDS.has(w)&&!/^\d+$/.test(w));
+  const counts=new Map();
+  function addPhrase(words,weight){
+    const phrase=words.join(" ");
+    if(!phrase||phrase.length<4||phrase.length>60) return;
+    if(words.some(w=>STOPWORDS.has(w))) return;
+    counts.set(phrase,(counts.get(phrase)||0)+weight);
+  }
+  for(let i=0;i<tokens.length;i++){
+    addPhrase([tokens[i]],1);
+    if(i<tokens.length-1) addPhrase([tokens[i],tokens[i+1]],4);
+    if(i<tokens.length-2) addPhrase([tokens[i],tokens[i+1],tokens[i+2]],5);
+  }
+  const titleTokens=title.toLowerCase().replace(/[^a-z0-9+\-/ ]/g," ").split(/\s+/)
+    .filter(w=>w.length>=4&&!STOPWORDS.has(w));
+  for(let i=0;i<titleTokens.length;i++){
+    addPhrase([titleTokens[i]],8);
+    if(i<titleTokens.length-1) addPhrase([titleTokens[i],titleTokens[i+1]],14);
+  }
+  return [...counts.entries()].sort((a,b)=>b[1]-a[1]).map(([phrase])=>cleanKeyword(phrase))
+    .filter(isUsefulKeyword).filter((v,i,arr)=>arr.findIndex(x=>x.toLowerCase()===v.toLowerCase())===i).slice(0,10);
+}
+
+function chooseDetectedKeywords({crossrefSubjects=[],authorKeywords=[],frequentKeywords=[]}){
+  const subjects=crossrefSubjects.map(cleanKeyword).filter(isUsefulKeyword);
+  const author=authorKeywords.map(cleanKeyword).filter(isUsefulKeyword);
+  const frequent=frequentKeywords.map(cleanKeyword).filter(isUsefulKeyword);
+  if(author.length) return {keywords:author.slice(0,10),keywordSource:"PDF author keywords"};
+  if(subjects.length) return {keywords:subjects.slice(0,10),keywordSource:"Crossref subject"};
+  if(frequent.length) return {keywords:frequent.slice(0,10),keywordSource:"Extracted frequent keyword"};
+  return {keywords:[],keywordSource:"Not detected"};
+}
+
+function buildNewFilename(row){
+  return [
+    normalizeFilenamePart(row.year,12),
+    normalizeFilenamePart(row.firstAuthor,35),
+    normalizeFilenamePart(row.journal,45),
+    normalizeFilenamePart(row.shortTitle,90)
+  ].join("_")+".pdf";
+}
+
+function statusFor(row){
+  if(row.source==="Crossref DOI") return "Metadata verified";
+  if(row.year.includes("Unknown")||row.firstAuthor.includes("Unknown")||row.journal.includes("Unknown")) return "Review recommended";
+  return "Fallback extraction";
+}
+
+function escapeHtml(value){
+  return String(value??"")
+    .replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;")
+    .replaceAll('"',"&quot;").replaceAll("'","&#039;");
+}
+
+function renderTable(){
+  resultsBody.innerHTML="";
+  if(!analyzedRows.length){
+    resultsBody.innerHTML=`<tr class="empty-row"><td colspan="11">No PDFs analyzed yet — upload files and click Analyze.</td></tr>`;
+    return;
+  }
+  analyzedRows.forEach((row,idx)=>{
+    const tr=document.createElement("tr");
+    let pillClass="warn";
+    if(row.status==="Metadata verified") pillClass="ok";
+    if(row.status.includes("failed")||row.status.includes("Extraction failed")) pillClass="bad";
+    tr.innerHTML=`
+      <td>${escapeHtml(row.originalName)}</td>
+      <td class="doi-cell">${escapeHtml(row.doi||"Not found")}</td>
+      <td>${escapeHtml(row.source)}</td>
+      <td><input value="${escapeHtml(row.year)}" data-idx="${idx}" data-key="year"></td>
+      <td><input value="${escapeHtml(row.firstAuthor)}" data-idx="${idx}" data-key="firstAuthor"></td>
+      <td><input value="${escapeHtml(row.journal)}" data-idx="${idx}" data-key="journal"></td>
+      <td><input value="${escapeHtml(row.shortTitle)}" data-idx="${idx}" data-key="shortTitle"></td>
+      <td><input value="${escapeHtml(row.detectedKeywords||"")}" data-idx="${idx}" data-key="detectedKeywords"></td>
+      <td>${escapeHtml(row.keywordSource||"")}</td>
+      <td><input value="${escapeHtml(row.newFilename)}" data-idx="${idx}" data-key="newFilename"></td>
+      <td><span class="pill ${pillClass}">${escapeHtml(row.status)}</span></td>`;
+    resultsBody.appendChild(tr);
+  });
+  resultsBody.querySelectorAll("input").forEach(el=>{
+    el.addEventListener("input",handleCellEdit);
+    el.addEventListener("change",handleCellEdit);
+  });
+}
+
+function handleCellEdit(event){
+  const idx=Number(event.target.dataset.idx), key=event.target.dataset.key;
+  analyzedRows[idx][key]=event.target.value;
+  if(["year","firstAuthor","journal","shortTitle"].includes(key)){
+    analyzedRows[idx].newFilename=buildNewFilename(analyzedRows[idx]);
+  }
+  analyzedRows[idx].status=statusFor(analyzedRows[idx]);
+  updateReferencesPreview();
+  renderTable();
+}
+
+analyzeBtn.addEventListener("click",async()=>{
+  const files=Array.from(pdfInput.files||[]);
+  if(!files.length){alert("Please upload at least one PDF.");return;}
+  const maxPages=Math.max(1,Math.min(30,Number(document.getElementById("maxPages").value)||6));
+  const useCrossref=document.getElementById("useCrossref").checked;
+  analyzedRows=[]; originalFiles=files;
+  renderTable();
+  saveFolderBtn.disabled=true; downloadBtn.disabled=true;
+  downloadCsvBtn.disabled=true; downloadRefsBtn.disabled=true;
+  copyRefsBtn.disabled=true; referencesPreview.value=""; analyzeBtn.disabled=true;
+  setProgress(0);
+
+  for(let i=0;i<files.length;i++){
+    const file=files[i];
+    setStatus(`Analyzing ${i+1} of ${files.length}: ${file.name}`);
+    try{
+      const text=await extractTextFromPDF(file,maxPages);
+      const doi=extractDOI(text);
+      let metadata=null,source="Local fallback",lookupError="";
+      if(useCrossref&&doi){
+        try{ metadata=await fetchCrossrefMetadata(doi); source="Crossref DOI"; }
+        catch(err){ lookupError=err.message; }
+      }
+      let title,year,firstAuthor,journal;
+      if(metadata){
+        title=metadata.title||"Unknown Title"; year=metadata.year||"UnknownYear";
+        firstAuthor=metadata.firstAuthor||"UnknownAuthor"; journal=metadata.journal||"UnknownJournal";
+      }else{
+        title=guessTitle(text); year=guessYear(text);
+        firstAuthor=guessFirstAuthor(text,title); journal=guessJournal(text);
+      }
+      const authorKeywords=extractAuthorKeywords(text);
+      const frequentKeywords=extractFrequentKeywordPhrases(`${text} ${metadata?.abstract||""}`,title);
+      const keywordDecision=chooseDetectedKeywords({crossrefSubjects:metadata?.subjects||[],authorKeywords,frequentKeywords});
+      const row={
+        fileIndex:i,originalName:file.name,doi:metadata?.doi||doi||"",year,firstAuthor,journal,
+        shortTitle:shortTitle(title),fullTitle:title,authors:metadata?.authors||[],
+        volume:metadata?.volume||"",issue:metadata?.issue||"",page:metadata?.page||"",
+        url:metadata?.url||(doi?`https://doi.org/${doi}`:""),publisher:metadata?.publisher||"",
+        detectedKeywords:keywordDecision.keywords.join("; "),keywordSource:keywordDecision.keywordSource,
+        source,newFilename:"",status:""
+      };
+      row.newFilename=buildNewFilename(row);
+      row.status=metadata?"Metadata verified":(lookupError?`Fallback: ${lookupError}`:statusFor(row));
+      analyzedRows.push(row);
+    }catch(err){
+      analyzedRows.push({
+        fileIndex:i,originalName:file.name,doi:"",year:"UnknownYear",firstAuthor:"UnknownAuthor",
+        journal:"UnknownJournal",shortTitle:"Extraction failed",fullTitle:`ERROR: ${err.message}`,
+        authors:[],volume:"",issue:"",page:"",url:"",publisher:"",
+        detectedKeywords:"",keywordSource:"Failed",source:"Failed",
+        newFilename:normalizeFilenamePart(file.name.replace(/\.pdf$/i,""))+".pdf",
+        status:"Extraction failed"
+      });
+    }
+    setProgress(Math.round(((i+1)/files.length)*100));
+    renderTable();
+  }
+  setStatus(`Done. Reviewed ${files.length} file(s). Edit any field, then save.`);
+  saveFolderBtn.disabled=false; downloadBtn.disabled=false;
+  downloadCsvBtn.disabled=false; downloadRefsBtn.disabled=false;
+  copyRefsBtn.disabled=false;
+  updateReferencesPreview(); analyzeBtn.disabled=false;
+});
+
+// ── File System Access API save ──
+async function getOrCreateSubDirectory(rootHandle,folderName){
+  return await rootHandle.getDirectoryHandle(folderName,{create:true});
+}
+async function writeFileToDirectory(directoryHandle,filename,file){
+  const fileHandle=await directoryHandle.getFileHandle(filename,{create:true});
+  const writable=await fileHandle.createWritable();
+  await writable.write(file); await writable.close();
+}
+async function writeTextFileToDirectory(directoryHandle,filename,text){
+  const fileHandle=await directoryHandle.getFileHandle(filename,{create:true});
+  const writable=await fileHandle.createWritable();
+  await writable.write(new Blob([text],{type:"text/csv;charset=utf-8"}));
+  await writable.close();
+}
+async function uniqueFilenameInDirectory(directoryHandle,filename){
+  const base=filename.replace(/\.pdf$/i,""),ext=".pdf";
+  let candidate=filename,i=2;
+  while(true){
+    try{ await directoryHandle.getFileHandle(candidate,{create:false}); candidate=`${base}_${i}${ext}`; i+=1; }
+    catch(err){ return candidate; }
+  }
+}
+
+saveFolderBtn.addEventListener("click",async()=>{
+  if(!analyzedRows.length) return;
+  if(!window.showDirectoryPicker){ alert("Your browser does not support direct folder saving. Use Chrome or Edge, or use ZIP download."); return; }
+  try{
+    setStatus("Choose a destination folder…");
+    const rootHandle=await window.showDirectoryPicker({mode:"readwrite",startIn:"downloads"});
+    for(let i=0;i<analyzedRows.length;i++){
+      const row=analyzedRows[i]; const file=originalFiles[row.fileIndex];
+      const filename=normalizeFilenamePart(row.newFilename.replace(/\.pdf$/i,""),190)+".pdf";
+      const uniqueName=await uniqueFilenameInDirectory(rootHandle,filename);
+      await writeFileToDirectory(rootHandle,uniqueName,file);
+      setProgress(Math.round(((i+1)/analyzedRows.length)*100));
+      setStatus(`Saved ${i+1} of ${analyzedRows.length}: ${uniqueName}`);
+    }
+    await writeTextFileToDirectory(rootHandle,"pdf_organizer_metadata.csv",makeCsv(analyzedRows));
+    const style=referenceStyle.value;
+    const refExt=style==="bibtex"?"bib":(style==="ris"?"ris":"txt");
+    await writeTextFileToDirectory(rootHandle,`references_${style}.${refExt}`,buildReferences(style));
+    setStatus("Done. All files saved. Metadata CSV and references included.");
+  }catch(err){
+    if(err&&err.name==="AbortError") setStatus("Folder selection cancelled.");
+    else{ setStatus(`Could not save: ${err.message}. Try ZIP download.`); alert(`Could not save: ${err.message}`); }
+  }
+});
+
+function uniqueZipPath(existing,folder,filename){
+  let base=filename.replace(/\.pdf$/i,""),path=folder?`${folder}/${filename}`:filename,i=2;
+  while(existing.has(path)){ path=folder?`${folder}/${base}_${i}.pdf`:`${base}_${i}.pdf`; i+=1; }
+  existing.add(path); return path;
+}
+
+downloadBtn.addEventListener("click",async()=>{
+  if(!analyzedRows.length) return;
+  const zip=new JSZip(); const usedPaths=new Set();
+  for(const row of analyzedRows){
+    const file=originalFiles[row.fileIndex];
+    const filename=normalizeFilenamePart(row.newFilename.replace(/\.pdf$/i,""),190)+".pdf";
+    zip.file(uniqueZipPath(usedPaths,"",filename),file);
+  }
+  zip.file("pdf_organizer_metadata.csv",makeCsv(analyzedRows));
+  const style=referenceStyle.value;
+  const refExt=style==="bibtex"?"bib":(style==="ris"?"ris":"txt");
+  zip.file(`references_${style}.${refExt}`,buildReferences(style));
+  setStatus("Creating ZIP…");
+  const blob=await zip.generateAsync({type:"blob"});
+  const zipName=document.getElementById("zipName").value||"organized_papers.zip";
+  downloadBlob(blob,zipName.endsWith(".zip")?zipName:`${zipName}.zip`);
+  setStatus("ZIP downloaded.");
+});
+
+downloadCsvBtn.addEventListener("click",()=>{
+  if(!analyzedRows.length) return;
+  downloadBlob(new Blob([makeCsv(analyzedRows)],{type:"text/csv;charset=utf-8"}),"pdf_organizer_metadata.csv");
+});
+
+// ── References ──
+function formatAuthorsAPA(authors,fallback){
+  if(!authors||!authors.length) return fallback||"Unknown Author";
+  const formatted=authors.map(a=>{
+    const family=a.family||a.name||"";
+    const initials=(a.given||"").split(/\s+/).filter(Boolean).map(x=>`${x[0].toUpperCase()}.`).join(" ");
+    return initials?`${family}, ${initials}`:family;
+  }).filter(Boolean);
+  if(formatted.length===1) return formatted[0];
+  if(formatted.length<=20) return formatted.slice(0,-1).join(", ")+" & "+formatted[formatted.length-1];
+  return formatted.slice(0,19).join(", ")+" ... "+formatted[formatted.length-1];
+}
+function formatAuthorsMLA(authors,fallback){
+  if(!authors||!authors.length) return fallback||"Unknown Author";
+  const first=authors[0];
+  const firstName=first.family?`${first.family}, ${first.given||""}`.trim():(first.name||fallback||"Unknown Author");
+  if(authors.length===1) return firstName;
+  if(authors.length===2){ const second=authors[1]; const secondName=second.family?`${second.given||""} ${second.family}`.trim():second.name; return `${firstName}, and ${secondName}`; }
+  return `${firstName}, et al.`;
+}
+function formatAuthorsChicago(authors,fallback){
+  if(!authors||!authors.length) return fallback||"Unknown Author";
+  const formatted=authors.map(a=>a.family?`${a.family}, ${a.given||""}`.trim():(a.name||"")).filter(Boolean);
+  if(formatted.length===1) return formatted[0];
+  if(formatted.length===2) return `${formatted[0]} and ${formatted[1]}`;
+  return `${formatted[0]} et al.`;
+}
+function formatAuthorsVancouver(authors,fallback){
+  if(!authors||!authors.length) return fallback||"Unknown Author";
+  return authors.slice(0,6).map(a=>{
+    const initials=(a.given||"").split(/\s+/).filter(Boolean).map(x=>x[0].toUpperCase()).join("");
+    return a.family?`${a.family} ${initials}`.trim():(a.name||"");
+  }).filter(Boolean).join(", ")+(authors.length>6?", et al":"");
+}
+function formatAuthorsIEEE(authors,fallback){
+  if(!authors||!authors.length) return fallback||"Unknown Author";
+  if(authors.length>3){ const a=authors[0]; const first=a.family?`${(a.given||"").split(/\s+/).map(x=>x[0]+".").join(" ")} ${a.family}`.trim():a.name; return `${first} et al.`; }
+  return authors.map(a=>a.family?`${(a.given||"").split(/\s+/).filter(Boolean).map(x=>x[0].toUpperCase()+".").join(" ")} ${a.family}`.trim():a.name).join(", ");
+}
+function doiUrl(row){ return row.doi?`https://doi.org/${row.doi}`:(row.url||""); }
+function cleanRefText(s){ return String(s||"").replace(/\s+/g," ").replace(/\s+([.,;:])/g,"$1").trim(); }
+
+function formatReference(row,style,index){
+  const title=row.fullTitle||row.shortTitle||"Unknown title",journal=row.journal||"Unknown journal";
+  const year=row.year||"n.d.",volume=row.volume||"",issue=row.issue||"",page=row.page||"",doi=row.doi||"",url=doiUrl(row);
+  if(style==="apa"){
+    const authors=formatAuthorsAPA(row.authors,row.firstAuthor);
+    const volIssue=volume?`${volume}${issue?`(${issue})`:""}`:"";
+    return cleanRefText([`${authors} (${year}). ${title}.`,journal?`${journal}${volIssue?`, ${volIssue}`:""}${page?`, ${page}`:""}`.trimEnd()+".":(""),(doi?`https://doi.org/${doi}`:url)].filter(Boolean).join(" "));
+  }
+  if(style==="mla"){
+    const authors=formatAuthorsMLA(row.authors,row.firstAuthor);
+    return cleanRefText([`${authors}. "${title}."`,journal?`${journal},`:"",volume?`vol. ${volume},`:"",issue?`no. ${issue},`:"",year?`${year},`:"",page?`pp. ${page}.`:"",doi?`doi:${doi}.`:(url?`${url}`:"")] .filter(Boolean).join(" "));
+  }
+  if(style==="chicago"){
+    const authors=formatAuthorsChicago(row.authors,row.firstAuthor);
+    const volIssue=volume?`${volume}${issue?`, no. ${issue}`:""}`:""
+    return cleanRefText([`${authors}. ${year}. "${title}."`,journal?`${journal} ${volIssue}`:"",page?`: ${page}.`:".",doi?`https://doi.org/${doi}.`:(url?`${url}.`:"")].filter(Boolean).join(" "));
+  }
+  if(style==="harvard"){
+    const authors=formatAuthorsChicago(row.authors,row.firstAuthor);
+    const volIssue=volume?`${volume}${issue?`(${issue})`:""}`:"";
+    return cleanRefText([`${authors} ${year}, '${title}',`,journal?`${journal},`:"",volIssue?`vol. ${volIssue},`:"",page?`pp. ${page}.`:"",doi?`doi: ${doi}.`:(url?`Available at: ${url}.`:"")].filter(Boolean).join(" "));
+  }
+  if(style==="vancouver"){
+    const authors=formatAuthorsVancouver(row.authors,row.firstAuthor);
+    const volIssue=volume?`${volume}${issue?`(${issue})`:""}`:"";
+    return cleanRefText([`${authors}. ${title}.`,journal?`${journal}.`:"",year?`${year};`:"",volIssue?`${volIssue}`:"",page?`:${page}.`:".",doi?`doi: ${doi}.`:""].filter(Boolean).join(" "));
+  }
+  if(style==="ieee"){
+    const authors=formatAuthorsIEEE(row.authors,row.firstAuthor);
+    const volIssue=[volume?`vol. ${volume}`:"",issue?`no. ${issue}`:"",page?`pp. ${page}`:"",year||""].filter(Boolean).join(", ");
+    return cleanRefText([`[${index}] ${authors}, "${title},"`,journal?`${journal},`:"",volIssue?`${volIssue}.`:"",doi?`doi: ${doi}.`:""].filter(Boolean).join(" "));
+  }
+  if(style==="bibtex") return formatBibTeX(row);
+  if(style==="ris") return formatRIS(row);
+  return cleanRefText(`${row.firstAuthor||"Unknown Author"} (${year}). ${title}. ${journal}. ${doi?`https://doi.org/${doi}`:""}`);
+}
+
+function bibtexKey(row){
+  const author=normalizeFilenamePart(row.firstAuthor||"Unknown",20).replace(/_/g,"");
+  const year=String(row.year||"n.d.").replace(/\D/g,"")||"nd";
+  const titleWord=normalizeFilenamePart((row.shortTitle||"Paper").split(/\s+/)[0],20).replace(/_/g,"");
+  return `${author}${year}${titleWord}`;
+}
+function formatBibTeX(row){
+  const authors=row.authors&&row.authors.length?row.authors.map(a=>a.family&&a.given?`${a.family}, ${a.given}`:(a.name||a.family)).join(" and "):(row.firstAuthor||"Unknown Author");
+  const fields=[
+    `  title = {${row.fullTitle||row.shortTitle||"Unknown title"}}`,`  author = {${authors}}`,
+    `  journal = {${row.journal||""}}`,`  year = {${row.year||""}}`,
+    row.volume?`  volume = {${row.volume}}`:"",row.issue?`  number = {${row.issue}}`:"",
+    row.page?`  pages = {${row.page}}`:"",row.doi?`  doi = {${row.doi}}`:"",row.url?`  url = {${row.url}}`:""
+  ].filter(Boolean).join(",\n");
+  return `@article{${bibtexKey(row)},\n${fields}\n}`;
+}
+function formatRIS(row){
+  const lines=["TY  - JOUR"];
+  if(row.fullTitle) lines.push(`TI  - ${row.fullTitle}`);
+  if(row.journal) lines.push(`JO  - ${row.journal}`);
+  if(row.year) lines.push(`PY  - ${row.year}`);
+  if(row.volume) lines.push(`VL  - ${row.volume}`);
+  if(row.issue) lines.push(`IS  - ${row.issue}`);
+  if(row.page) lines.push(`SP  - ${row.page}`);
+  if(row.doi) lines.push(`DO  - ${row.doi}`);
+  if(row.url) lines.push(`UR  - ${row.url}`);
+  if(row.authors&&row.authors.length){ row.authors.forEach(a=>lines.push(`AU  - ${a.family&&a.given?`${a.family}, ${a.given}`:(a.name||a.family)}`)); }
+  else if(row.firstAuthor) lines.push(`AU  - ${row.firstAuthor}`);
+  lines.push("ER  -"); return lines.join("\n");
+}
+
+function buildReferences(style){
+  if(!analyzedRows.length) return "";
+  return analyzedRows.map((row,i)=>formatReference(row,style,i+1)).join("\n\n");
+}
+
+function updateReferencesPreview(){ referencesPreview.value=buildReferences(referenceStyle.value); }
+referenceStyle.addEventListener("change",updateReferencesPreview);
+
+downloadRefsBtn.addEventListener("click",()=>{
+  if(!analyzedRows.length) return;
+  const style=referenceStyle.value,text=buildReferences(style);
+  const ext=style==="bibtex"?"bib":(style==="ris"?"ris":"txt");
+  downloadBlob(new Blob([text],{type:"text/plain;charset=utf-8"}),`references_${style}.${ext}`);
+});
+
+copyRefsBtn.addEventListener("click",async()=>{
+  if(!analyzedRows.length) return;
+  updateReferencesPreview();
+  try{ await navigator.clipboard.writeText(referencesPreview.value); setStatus("References copied to clipboard."); }
+  catch(err){ referencesPreview.select(); document.execCommand("copy"); setStatus("References copied to clipboard."); }
+});
+
+function makeCsv(rows){
+  const headers=["original_file","doi","metadata_source","year","first_author","journal","short_title","full_title","volume","issue","pages","url","detected_keywords","keyword_source","new_filename","status"];
+  const csvRows=[headers.join(",")];
+  for(const r of rows){
+    csvRows.push([r.originalName,r.doi,r.source,r.year,r.firstAuthor,r.journal,r.shortTitle,r.fullTitle,r.volume||"",r.issue||"",r.page||"",r.url||"",r.detectedKeywords||"",r.keywordSource||"",r.newFilename,r.status].map(csvEscape).join(","));
+  }
+  return csvRows.join("\n");
+}
+function csvEscape(value){ const s=String(value??""); return `"${s.replaceAll('"','""')}"`; }
+function downloadBlob(blob,filename){
+  const url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url; a.download=filename; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
